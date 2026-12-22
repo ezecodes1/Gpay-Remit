@@ -180,9 +180,7 @@ pub fn check_rate_limit(
 
 /// Set per-user rate limit configuration.
 pub fn set_config(env: &Env, function_type: FunctionType, config: RateLimitConfig) {
-    env.storage()
-        .instance()
-        .set(&RateLimitKey::Config(function_type), &config);
+    crate::storage::set_instance(env, &RateLimitKey::Config(function_type), &config);
     env.events()
         .publish((symbol_short!("rl_cfg"), function_type), config.enabled);
 }
@@ -196,9 +194,7 @@ pub fn get_config(env: &Env, function_type: FunctionType) -> Option<RateLimitCon
 
 /// Set global (platform-wide) rate limit configuration.
 pub fn set_global_config(env: &Env, function_type: FunctionType, config: RateLimitConfig) {
-    env.storage()
-        .instance()
-        .set(&RateLimitKey::GlobalConfig(function_type), &config);
+    crate::storage::set_instance(env, &RateLimitKey::GlobalConfig(function_type), &config);
     env.events()
         .publish((symbol_short!("rl_gcfg"), function_type), config.enabled);
 }
@@ -218,9 +214,7 @@ pub fn set_function_limit(env: &Env, function_type: FunctionType, max_count: u32
         .get(&RateLimitKey::FunctionLimits)
         .unwrap_or_else(|| Map::new(env));
     limits.set(function_type, max_count);
-    env.storage()
-        .instance()
-        .set(&RateLimitKey::FunctionLimits, &limits);
+    crate::storage::set_instance(env, &RateLimitKey::FunctionLimits, &limits);
     env.events()
         .publish((symbol_short!("rl_flim"), function_type), max_count);
 }
@@ -236,9 +230,7 @@ pub fn get_function_limit(env: &Env, function_type: FunctionType) -> Option<u32>
 
 /// Set or remove rate limit exemption for an address.
 pub fn set_exemption(env: &Env, address: &Address, exempt: bool) {
-    env.storage()
-        .instance()
-        .set(&RateLimitKey::Exempt(address.clone()), &exempt);
+    crate::storage::set_instance(env, &RateLimitKey::Exempt(address.clone()), &exempt);
     env.events()
         .publish((symbol_short!("rl_exmp"),), (address.clone(), exempt));
 }

@@ -47,8 +47,8 @@ fn contains(list: &Vec<Address>, candidate: &Address) -> bool {
 pub fn init(env: &Env, admin: &Address) {
     let mut signers = Vec::new(env);
     signers.push_back(admin.clone());
-    env.storage().instance().set(&AdminKey::Signers, &signers);
-    env.storage().instance().set(&AdminKey::Threshold, &1u32);
+    crate::storage::set_instance(env, &AdminKey::Signers, &signers);
+    crate::storage::set_instance(env, &AdminKey::Threshold, &1u32);
 }
 
 pub fn signers(env: &Env) -> Vec<Address> {
@@ -107,12 +107,8 @@ pub fn set_config<E: Copy>(
         }
         seen.push_back(signer);
     }
-    env.storage()
-        .instance()
-        .set(&AdminKey::Signers, new_signers);
-    env.storage()
-        .instance()
-        .set(&AdminKey::Threshold, &new_threshold);
+    crate::storage::set_instance(env, &AdminKey::Signers, new_signers);
+    crate::storage::set_instance(env, &AdminKey::Threshold, &new_threshold);
     Ok(())
 }
 
@@ -124,9 +120,7 @@ pub fn timelock(env: &Env) -> u64 {
 }
 
 pub fn set_timelock(env: &Env, seconds: u64) {
-    env.storage()
-        .instance()
-        .set(&AdminKey::AdminTimelock, &seconds);
+    crate::storage::set_instance(env, &AdminKey::AdminTimelock, &seconds);
 }
 
 /// Records `new_admin` as pending. A later proposal replaces an earlier one
@@ -136,9 +130,7 @@ pub fn propose(env: &Env, new_admin: &Address) -> PendingAdmin {
         address: new_admin.clone(),
         eligible_at: env.ledger().timestamp() + timelock(env),
     };
-    env.storage()
-        .instance()
-        .set(&AdminKey::PendingAdmin, &pending);
+    crate::storage::set_instance(env, &AdminKey::PendingAdmin, &pending);
     pending
 }
 
@@ -167,6 +159,40 @@ pub fn check_accept<E: Copy>(
         return Err(too_early);
     }
     Ok(())
+}
+
+/// Finishes an accepted transfer: clears the pending record and hands the
+/// outgoing admin's signer seat to `new_admin`.
+///
+/// The outgoing admin's key may be the compromised one, so it must not keep a
+/// signer seat: it could use it to propose itself again. If it holds no seat
+/// the signer set is left alone. If the new admin is already a signer the
+/// outgoing seat is dropped, and the threshold is lowered only when it would
+/// otherwise be unreachable.
+pub fn complete_transfer(env: &Env, old_admin: &Address, new_admin: &Address) {
+    clear_pending(env);
+    if old_admin == new_admin {
+        return;
+    }
+
+    let current = signers(env);
+    if contains(&current, old_admin) {
+        let mut updated: Vec<Address> = Vec::new(env);
+        for signer in current.iter() {
+            let seat = if signer == *old_admin {
+                new_admin.clone()
+            } else {
+                signer
+            };
+            if !contains(&updated, &seat) {
+                updated.push_back(seat);
+            }
+        }
+        crate::storage::set_instance(env, &AdminKey::Signers, &updated);
+        if threshold(env) > updated.len() {
+            crate::storage::set_instance(env, &AdminKey::Threshold, &updated.len());
+        }
+    }
 }
 
 /// Event action for an admin-transfer proposal (`AdminTransferProposed`).

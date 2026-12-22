@@ -59,9 +59,7 @@ pub struct MockAmlOracleContract;
 impl MockAmlOracleContract {
     pub fn initialize(env: Env, admin: Address) {
         admin.require_auth();
-        env.storage()
-            .instance()
-            .set(&Symbol::new(&env, "admin"), &admin);
+        crate::storage::set_instance(&env, &Symbol::new(&env, "admin"), &admin);
     }
 
     pub fn set_risk_score(env: Env, admin: Address, account: Address, score: u32) {
