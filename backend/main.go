@@ -82,10 +82,10 @@ func main() {
 	if err := utils.InitRedis(cfg.RedisAddr, cfg.RedisPassword, cfg.RedisDB); err != nil {
 		logger.Log.WithField("error", err).Warn("Redis unavailable — continuing without cache")
 	} else {
-		if utils.RedisClient != nil {
-			utils.RedisClient.AddHook(tracing.NewRedisHook())
+		utils.AddRedisHook(tracing.NewRedisHook())
+		if utils.Redis() != nil {
+			logger.Log.WithField("addr", cfg.RedisAddr).Info("Redis connected")
 		}
-		logger.Log.WithField("addr", cfg.RedisAddr).Info("Redis connected")
 	}
 
 	router := gin.New()
@@ -210,7 +210,7 @@ func main() {
 func registerRoutes(router *gin.Engine, db, readDB *gorm.DB, cfg *config.Config) {
 	router.GET("/metrics", gin.WrapH(metrics.Handler()))
 
-	healthHandler := handlers.NewHealthHandlerWithRedis(db, cfg, utils.RedisClient)
+	healthHandler := handlers.NewHealthHandlerWithRedis(db, cfg, utils.Redis())
 	router.GET("/health", healthHandler.Health)
 	router.GET("/health/ready", healthHandler.Ready)
 	router.GET("/health/live", healthHandler.Live)

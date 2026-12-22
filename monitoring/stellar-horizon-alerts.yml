@@ -1,4 +1,5 @@
-﻿groups:
+---
+groups:
   - name: stellar-horizon
     rules:
       - alert: StellarHorizonDown

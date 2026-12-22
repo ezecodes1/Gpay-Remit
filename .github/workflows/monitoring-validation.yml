@@ -37,7 +37,8 @@ jobs:
       - name: Lint Prometheus and Alertmanager configuration
         run: |
           yamllint -d '{extends: default, rules: {line-length: {max: 120}}}' \
-            monitoring/alerts.yml monitoring/alertmanager.yml
+            monitoring/alerts.yml monitoring/alertmanager.yml \
+            monitoring/stellar-horizon-alerts.yml
 
   validate-content:
     name: Validate Monitor Content

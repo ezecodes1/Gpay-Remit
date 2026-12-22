@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -354,6 +355,28 @@ func (s *StellarClient) GetAccountBalances(ctx context.Context, accountID string
 	return balances, nil
 }
 
+// CheckHorizon pings the Horizon root endpoint. It returns an error when Horizon
+// cannot be reached or answers with a 5xx status. Callers bound it through ctx.
+func CheckHorizon(ctx context.Context, horizonURL string) error {
+	url := strings.TrimSpace(horizonURL)
+	if url == "" {
+		return errors.New("horizon URL not configured")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= http.StatusInternalServerError {
+		return fmt.Errorf("horizon returned %s", resp.Status)
+	}
+	return nil
+}
+
 // StartHorizonMonitor probes the Horizon root every interval (10s by default)
 // and keeps stellar_horizon_up current, so an outage is visible between health
 // probes. The alert in monitoring/stellar-horizon-alerts.yml fires after 1 minute down.
@@ -361,25 +384,10 @@ func StartHorizonMonitor(ctx context.Context, horizonURL string, interval time.D
 	if interval <= 0 {
 		interval = 10 * time.Second
 	}
-	client := &http.Client{Timeout: 3 * time.Second}
 	probe := func() {
-		url := strings.TrimSpace(horizonURL)
-		if url == "" {
-			metrics.StellarHorizonUp.Set(0)
-			return
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-		if err != nil {
-			metrics.StellarHorizonUp.Set(0)
-			return
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			metrics.StellarHorizonUp.Set(0)
-			return
-		}
-		resp.Body.Close()
-		if resp.StatusCode >= 500 {
+		probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		if err := CheckHorizon(probeCtx, horizonURL); err != nil {
 			metrics.StellarHorizonUp.Set(0)
 			return
 		}

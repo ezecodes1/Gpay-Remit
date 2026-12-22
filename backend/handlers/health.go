@@ -207,24 +207,19 @@ func (h *HealthHandler) probeHorizon() dependencyStatus {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.Cfg.HorizonURL, nil)
-	if err != nil {
+	if err := utils.CheckHorizon(ctx, h.Cfg.HorizonURL); err != nil {
 		return dependencyStatus{Status: "unhealthy", Error: err.Error()}
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return dependencyStatus{Status: "unhealthy", Error: err.Error()}
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode >= 500 {
-		return dependencyStatus{Status: "unhealthy", Error: "horizon returned " + resp.Status}
 	}
 	return dependencyStatus{Status: "healthy", Latency: time.Since(start).String()}
 }
 
 func (h *HealthHandler) checkRedis() dependencyStatus {
-	if h.RedisClient == nil {
+	client := h.RedisClient
+	if client == nil {
+		// Redis may have recovered since startup, when the handler was built.
+		client = utils.Redis()
+	}
+	if client == nil {
 		metrics.RedisUp.Set(0)
 		return dependencyStatus{Status: "unconfigured", Error: "redis client not initialized"}
 	}
@@ -232,7 +227,7 @@ func (h *HealthHandler) checkRedis() dependencyStatus {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	if err := h.RedisClient.Ping(ctx).Err(); err != nil {
+	if err := client.Ping(ctx).Err(); err != nil {
 		metrics.RedisUp.Set(0)
 		return dependencyStatus{Status: "unhealthy", Error: err.Error()}
 	}

@@ -17,6 +17,7 @@ The rules fire for:
 - HTTP 5xx error ratio above 5% for 5 minutes
 - Database connection usage above 80% for 5 minutes
 - Redis unavailable for 1 minute
+- Stellar Horizon unreachable for 1 minute (`monitoring/stellar-horizon-alerts.yml`)
 - Webhook failure ratio above 20% for 5 minutes
 - API p99 latency above 1 second for 5 minutes
 
