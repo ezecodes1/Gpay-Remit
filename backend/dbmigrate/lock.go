@@ -19,14 +19,11 @@ const LockKey int64 = 7265116497142181443
 // A stuck holder therefore cannot block deploys forever.
 const DefaultTimeout = 5 * time.Minute
 
-// pollInterval is how often a waiting process retries the lock.
-const pollInterval = 500 * time.Millisecond
-
 // ErrLockTimeout is returned when the lock is still held after the timeout.
 var ErrLockTimeout = errors.New("timed out waiting for the migration advisory lock")
 
 // Acquire takes a session-level advisory lock on a dedicated connection. It
-// retries until the lock is free or timeout elapses. The returned release
+// waits until the lock is free or timeout elapses. The returned release
 // function unlocks it and returns the connection to the pool.
 //
 // If the process dies while holding the lock, PostgreSQL drops the lock when
@@ -36,31 +33,29 @@ func Acquire(ctx context.Context, db *sql.DB, key int64, timeout time.Duration) 
 		return nil, fmt.Errorf("migration lock timeout must be positive (got %s)", timeout)
 	}
 
-	conn, err := db.Conn(ctx)
+	lockCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	conn, err := db.Conn(lockCtx)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if errors.Is(lockCtx.Err(), context.DeadlineExceeded) {
+			return nil, ErrLockTimeout
+		}
 		return nil, fmt.Errorf("acquire migration connection: %w", err)
 	}
 
-	deadline := time.Now().Add(timeout)
-	for {
-		var locked bool
-		if err := conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", key).Scan(&locked); err != nil {
-			_ = conn.Close()
-			return nil, fmt.Errorf("try migration advisory lock: %w", err)
+	if _, err := conn.ExecContext(lockCtx, "SELECT pg_advisory_lock($1)", key); err != nil {
+		_ = conn.Close()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
-		if locked {
-			break
-		}
-		if time.Now().After(deadline) {
-			_ = conn.Close()
+		if errors.Is(lockCtx.Err(), context.DeadlineExceeded) {
 			return nil, ErrLockTimeout
 		}
-		select {
-		case <-ctx.Done():
-			_ = conn.Close()
-			return nil, ctx.Err()
-		case <-time.After(pollInterval):
-		}
+		return nil, fmt.Errorf("acquire migration advisory lock: %w", err)
 	}
 
 	release = func() error {
