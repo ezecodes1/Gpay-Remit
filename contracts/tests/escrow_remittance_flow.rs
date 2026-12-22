@@ -193,6 +193,9 @@ fn full_escrow_to_remittance_lifecycle() {
             amount: AMOUNT - expected_fee,
             status: symbol_short!("released"),
             data: EventData::EscrowReleased(escrow_id, AMOUNT - expected_fee),
+            contract_version: env.as_contract(&w.escrow.address, || {
+                gpay_remit_contracts::upgradeable::get_version(env)
+            }),
         }
         .into_val(env),
     );
@@ -230,6 +233,9 @@ fn full_escrow_to_remittance_lifecycle() {
             amount: invoice.total_due,
             status: symbol_short!("paid"),
             data: EventData::InvoicePaid(invoice_id, escrow_id, invoice.total_due),
+            contract_version: env.as_contract(&w.hub.address, || {
+                gpay_remit_contracts::upgradeable::get_version(env)
+            }),
         }
         .into_val(env),
     );

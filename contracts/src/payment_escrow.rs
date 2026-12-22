@@ -52,8 +52,6 @@ pub enum Error {
     UnauthorizedCaller = 18,
     /// Not enough funds are available in escrow.
     InsufficientFunds = 19,
-    /// Currency conversion failed.
-    ConversionFailed = 20,
     /// Fee percentage must be within bounds (0–10000 bps).
     InvalidFeePercentage = 21,
     /// Partial release is disabled for this escrow.
@@ -68,10 +66,6 @@ pub enum Error {
     NoFundsAvailable = 26,
     /// Refund amount is invalid (<= 0 or exceeds available).
     InvalidRefundAmount = 27,
-    /// Provided signature does not match expected signer.
-    SignatureMismatch = 28,
-    /// Oracle call or validation failed.
-    OracleFailure = 29,
     /// Current timestamp has not reached the required time.
     TimestampNotReached = 30,
     /// Approval is required before continuing.

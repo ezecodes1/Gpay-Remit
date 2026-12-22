@@ -157,7 +157,7 @@ pub struct EscrowData {
     pub status: Symbol,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 #[contracttype]
 pub enum DataKey {
     InvoiceCounter,
@@ -887,7 +887,7 @@ impl RemittanceHubContract {
                 if let Some(result) = env
                     .storage()
                     .persistent()
-                    .get::<_, u64>(&DataKey::IdempotencyResult(idempotency_key))
+                    .get::<_, u64>(&DataKey::IdempotencyResult(idempotency_key.clone()))
                 {
                     return Ok(result);
                 }
