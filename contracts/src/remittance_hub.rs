@@ -157,7 +157,7 @@ pub struct EscrowData {
     pub status: Symbol,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 #[contracttype]
 pub enum DataKey {
     InvoiceCounter,
@@ -604,7 +604,8 @@ impl RemittanceHubContract {
     }
 
     /// Completes an admin transfer. Only the pending admin can call it, and
-    /// only once the timelock has elapsed (#532).
+    /// only once the timelock has elapsed (#532). The outgoing admin loses its
+    /// signer seat to the new admin (#495).
     pub fn accept_admin(env: Env, new_admin: Address) -> Result<(), RemittanceError> {
         new_admin.require_auth();
         admin_multisig::check_accept(
@@ -613,13 +614,18 @@ impl RemittanceHubContract {
             RemittanceError::NoPendingAdminTransfer,
             RemittanceError::AdminTimelockNotElapsed,
         )?;
+        let old_admin: Address = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Admin)
+            .ok_or(RemittanceError::Unauthorized)?;
         crate::storage::set_persistent_indexed(
             &env,
             soroban_sdk::symbol_short!("hub"),
             &DataKey::Admin,
             &new_admin,
         );
-        admin_multisig::clear_pending(&env);
+        admin_multisig::complete_transfer(&env, &old_admin, &new_admin);
         admin_multisig::emit_governance(
             &env,
             symbol_short!("adm_acc"),
@@ -887,7 +893,7 @@ impl RemittanceHubContract {
                 if let Some(result) = env
                     .storage()
                     .persistent()
-                    .get::<_, u64>(&DataKey::IdempotencyResult(idempotency_key))
+                    .get::<_, u64>(&DataKey::IdempotencyResult(idempotency_key.clone()))
                 {
                     return Ok(result);
                 }
@@ -3383,6 +3389,68 @@ mod governance_tests {
         client.accept_admin(&new_admin);
         assert_eq!(client.get_admin(), Some(new_admin));
         assert_eq!(client.get_pending_admin(), None);
+    }
+
+    #[test]
+    fn replaced_admin_loses_signer_seat() {
+        let env = Env::default();
+        let (client, admin) = setup(&env);
+        let new_admin = Address::generate(&env);
+
+        client.propose_admin(&vec![&env, admin.clone()], &new_admin);
+        env.ledger()
+            .with_mut(|li| li.timestamp += crate::admin_multisig::DEFAULT_ADMIN_TIMELOCK);
+        client.accept_admin(&new_admin);
+
+        assert_eq!(client.get_admin_signers(), vec![&env, new_admin.clone()]);
+        assert_eq!(
+            client.try_propose_admin(&vec![&env, admin.clone()], &admin),
+            Err(Ok(RemittanceError::QuorumNotMet))
+        );
+        client.propose_admin(&vec![&env, new_admin], &admin);
+    }
+
+    #[test]
+    fn transfer_keeps_other_signers_and_a_reachable_threshold() {
+        let env = Env::default();
+        let (client, admin) = setup(&env);
+        let other = Address::generate(&env);
+        let outsider = Address::generate(&env);
+        client.rotate_signers(
+            &vec![&env, admin.clone()],
+            &vec![&env, admin.clone(), other.clone()],
+            &2,
+        );
+        let approvers = vec![&env, admin.clone(), other.clone()];
+        client.set_admin_timelock(&approvers, &0);
+
+        // A new admin from outside the set takes over the old admin's seat.
+        client.propose_admin(&approvers, &outsider);
+        client.accept_admin(&outsider);
+        assert_eq!(
+            client.get_admin_signers(),
+            vec![&env, outsider.clone(), other.clone()]
+        );
+        assert_eq!(client.get_admin_threshold(), 2);
+
+        // A new admin who already signs leaves one seat, so 2-of-1 becomes 1-of-1.
+        client.propose_admin(&vec![&env, outsider, other.clone()], &other);
+        client.accept_admin(&other);
+        assert_eq!(client.get_admin_signers(), vec![&env, other]);
+        assert_eq!(client.get_admin_threshold(), 1);
+    }
+
+    #[test]
+    fn propose_admin_emits_admin_transfer_proposed() {
+        use soroban_sdk::{testutils::Events as _, Symbol, TryFromVal};
+        let env = Env::default();
+        let (client, admin) = setup(&env);
+        client.propose_admin(&vec![&env, admin], &Address::generate(&env));
+
+        let (contract, topics, _) = env.events().all().last().unwrap();
+        assert_eq!(contract, client.address);
+        let action = Symbol::try_from_val(&env, &topics.get(2).unwrap()).unwrap();
+        assert_eq!(action, Symbol::new(&env, "AdminTransferProposed"));
     }
 
     #[test]

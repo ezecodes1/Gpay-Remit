@@ -74,16 +74,13 @@ pub struct PauseVote {
     pub vote_count: u32,
     /// Timestamp when the vote was created.
     pub created_at: u64,
-
-    pub id: String;
-    pub userName: String;
 }
 
 // ---------------------------------------------------------------------------
 // Storage Keys
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 #[contracttype]
 pub enum PauseStorageKey {
     Config,

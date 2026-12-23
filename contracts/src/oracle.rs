@@ -85,9 +85,7 @@ pub struct MockOracleContract;
 impl MockOracleContract {
     pub fn init_oracle(env: Env, admin: Address) {
         admin.require_auth();
-        env.storage()
-            .instance()
-            .set(&Symbol::new(&env, "admin"), &admin);
+        crate::storage::set_instance(&env, &Symbol::new(&env, "admin"), &admin);
     }
 
     pub fn set_rate(
@@ -118,7 +116,7 @@ impl MockOracleContract {
             from_asset: String::from_str(&env, ""),
             to_asset: String::from_str(&env, ""),
         };
-        env.storage().instance().set(&key, &cached);
+        crate::storage::set_instance(&env, &key, &cached);
     }
 
     pub fn query_rate(env: Env, from_asset: String, to_asset: String) -> CachedRate {

@@ -4,7 +4,7 @@
 - **SEV-2**
 
 ## Symptoms
-- Alert: `RedisConnectionFailure` or elevated latency across rate-limited endpoints.
+- Alert: `GpayRemitRedisUnavailable` (`gpay_remit_redis_up == 0` for 1 minute) or elevated latency across rate-limited endpoints.
 - Backend logs show: `dial tcp: connection refused (redis)`, `OOM command not allowed when used memory > 'maxmemory'`.
 - Exchange rate caching falls back to database or direct oracle calls.
 
@@ -39,4 +39,6 @@
      redis-cli --scan --pattern "cache:rates:*" | xargs redis-cli del
      ```
 3. **Verify Restoration**:
+   - Check `gpay_remit_redis_up` returns to 1 (pinged every 10 seconds). The API
+     reconnects on its own, even if Redis was down when it started.
    - Check Prometheus metric `gpay_remit_redis_hits_total` is increasing.

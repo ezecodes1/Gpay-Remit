@@ -201,7 +201,7 @@ var (
 		prometheus.HistogramOpts{
 			Namespace: "gpay_remit",
 			Name:      "redis_command_latency_seconds",
-			Help:      "Latency of Redis PING commands in seconds.",
+			Help:      "Latency of Redis commands in seconds, including the health-check PING.",
 			Buckets:   prometheus.DefBuckets,
 		},
 	)

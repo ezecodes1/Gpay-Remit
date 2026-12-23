@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Gpay-Remit/gpay-remit/metrics"
@@ -15,7 +17,12 @@ import (
 )
 
 var (
-	RedisClient       *redis.Client
+	// activeRedis is the client the app uses; nil while Redis is unavailable.
+	// It is atomic because the health monitor publishes it on recovery.
+	activeRedis atomic.Pointer[redis.Client]
+	// configuredRedis is the client InitRedis built, kept even when Redis was
+	// down at startup so the health monitor can keep pinging it.
+	configuredRedis   atomic.Pointer[redis.Client]
 	ctx               = context.Background()
 	evictionMu        sync.Mutex
 	lastEvicted       uint64
@@ -27,10 +34,51 @@ const DefaultCacheTTL = 5 * time.Minute
 // ErrCacheUnavailable is returned when Redis is not available
 var ErrCacheUnavailable = errors.New("cache service unavailable")
 
+// Redis returns the active Redis client, or nil while Redis is unavailable.
+// Load it once per operation instead of calling it repeatedly.
+func Redis() *redis.Client {
+	return activeRedis.Load()
+}
+
+// AddRedisHook installs a hook on the configured client, including when Redis
+// was down at startup. Call it after InitRedis and before starting the monitors.
+func AddRedisHook(hook redis.Hook) {
+	if client := configuredRedis.Load(); client != nil {
+		client.AddHook(hook)
+	}
+}
+
+// latencyHook records every Redis round trip in redis_command_latency_seconds.
+type latencyHook struct{}
+
+func (latencyHook) DialHook(next redis.DialHook) redis.DialHook {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return next(ctx, network, addr)
+	}
+}
+
+func (latencyHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		start := time.Now()
+		err := next(ctx, cmd)
+		metrics.RedisCommandLatency.Observe(time.Since(start).Seconds())
+		return err
+	}
+}
+
+func (latencyHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return func(ctx context.Context, cmds []redis.Cmder) error {
+		start := time.Now()
+		err := next(ctx, cmds)
+		metrics.RedisCommandLatency.Observe(time.Since(start).Seconds())
+		return err
+	}
+}
+
 // InitRedis initializes the Redis client with connection pool configuration (#202)
 func InitRedis(addr string, password string, db int) error {
 	// Configure connection pool for better resource management
-	RedisClient = redis.NewClient(&redis.Options{
+	client := redis.NewClient(&redis.Options{
 		Addr:            addr,
 		Password:        password,
 		DB:              db,
@@ -42,18 +90,22 @@ func InitRedis(addr string, password string, db int) error {
 		WriteTimeout:    3 * time.Second, // Write timeout
 	})
 
+	client.AddHook(latencyHook{})
+	configuredRedis.Store(client)
+
 	// Test connection with short timeout - don't panic if Redis is unavailable
 	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 
-	_, err := RedisClient.Ping(pingCtx).Result()
+	_, err := client.Ping(pingCtx).Result()
 	if err != nil {
 		// Log warning but continue - application should function without Redis
-		fmt.Printf("WARNING: Redis unavailable at startup: %v — caching disabled\n", err)
-		RedisClient = nil // Set to nil to trigger graceful degradation
-		return nil        // Don't return error - this is graceful degradation
+		fmt.Printf("WARNING: Redis unavailable at startup: %v — caching disabled until it recovers\n", err)
+		activeRedis.Store(nil) // nil triggers graceful degradation
+		return nil             // Don't return error - this is graceful degradation
 	}
 
+	activeRedis.Store(client)
 	fmt.Println("INFO: Redis connection established successfully")
 	return nil
 }
@@ -66,13 +118,14 @@ func GetCached(key string, dest interface{}) (bool, error) {
 
 // GetCachedContext retrieves a cached value while preserving request tracing.
 func GetCachedContext(requestContext context.Context, key string, dest interface{}) (bool, error) {
-	if RedisClient == nil {
+	client := Redis()
+	if client == nil {
 		metrics.CacheOperationsTotal.WithLabelValues("get", "unavailable").Inc()
 		// Redis unavailable - return cache miss to fall back to source of truth
 		return false, nil
 	}
 
-	val, err := RedisClient.Get(requestContext, key).Result()
+	val, err := client.Get(requestContext, key).Result()
 	if err == redis.Nil {
 		metrics.CacheOperationsTotal.WithLabelValues("get", "miss").Inc()
 		return false, nil
@@ -101,7 +154,8 @@ func SetCached(key string, value interface{}, ttl time.Duration) error {
 
 // SetCachedContext stores a value while preserving request tracing.
 func SetCachedContext(requestContext context.Context, key string, value interface{}, ttl time.Duration) error {
-	if RedisClient == nil {
+	client := Redis()
+	if client == nil {
 		metrics.CacheOperationsTotal.WithLabelValues("set", "unavailable").Inc()
 		// Redis unavailable - log at debug level and continue
 		fmt.Printf("DEBUG: Redis unavailable, skipping cache set for key %s\n", key)
@@ -117,7 +171,7 @@ func SetCachedContext(requestContext context.Context, key string, value interfac
 		return err
 	}
 
-	err = RedisClient.Set(requestContext, key, data, ttl).Err()
+	err = client.Set(requestContext, key, data, ttl).Err()
 	if err != nil {
 		metrics.CacheOperationsTotal.WithLabelValues("set", "error").Inc()
 		// Redis error - log at debug level and continue (don't propagate error)
@@ -132,14 +186,15 @@ func SetCachedContext(requestContext context.Context, key string, value interfac
 // DeleteCached removes a value from the cache
 // Silently continues when Redis is unavailable for graceful degradation (#202)
 func DeleteCached(key string) error {
-	if RedisClient == nil {
+	client := Redis()
+	if client == nil {
 		metrics.CacheOperationsTotal.WithLabelValues("delete", "unavailable").Inc()
 		// Redis unavailable - log at debug level and continue
 		fmt.Printf("DEBUG: Redis unavailable, skipping cache delete for key %s\n", key)
 		return nil
 	}
 
-	err := RedisClient.Del(ctx, key).Err()
+	err := client.Del(ctx, key).Err()
 	if err != nil {
 		metrics.CacheOperationsTotal.WithLabelValues("delete", "error").Inc()
 		// Redis error - log at debug level and continue (don't propagate error)
@@ -173,12 +228,13 @@ func StartRedisStatsCollector(ctx context.Context, interval time.Duration) {
 }
 
 func collectRedisEvictions(parent context.Context) {
-	if RedisClient == nil {
+	client := Redis()
+	if client == nil {
 		return
 	}
 	infoCtx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
-	info, err := RedisClient.Info(infoCtx, "stats").Result()
+	info, err := client.Info(infoCtx, "stats").Result()
 	if err != nil {
 		return
 	}
@@ -208,14 +264,15 @@ func collectRedisEvictions(parent context.Context) {
 // PingRedis checks Redis availability for health checks
 // Returns ErrCacheUnavailable when Redis is not available (#202)
 func PingRedis() error {
-	if RedisClient == nil {
+	client := Redis()
+	if client == nil {
 		return ErrCacheUnavailable
 	}
 
 	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 
-	_, err := RedisClient.Ping(pingCtx).Result()
+	_, err := client.Ping(pingCtx).Result()
 	if err != nil {
 		return ErrCacheUnavailable
 	}
@@ -260,9 +317,10 @@ func (RedisCache) SetContext(ctx context.Context, key string, value interface{},
 	return SetCachedContext(ctx, key, value, ttl)
 }
 
-// StartRedisHealthMonitor pings Redis every interval (10s by default), records
-// each round trip in redis_command_latency_seconds and sets redis_up to 1 or 0,
-// so an outage is visible between health-endpoint probes.
+// StartRedisHealthMonitor pings Redis every interval (10s by default) and sets
+// redis_up to 1 or 0, so an outage is visible between health-endpoint probes.
+// If Redis was down at startup, the first successful ping enables it for the
+// app without a restart.
 func StartRedisHealthMonitor(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = 10 * time.Second
@@ -283,19 +341,21 @@ func StartRedisHealthMonitor(ctx context.Context, interval time.Duration) {
 }
 
 func pingRedisForMetrics(parent context.Context) {
-	if RedisClient == nil {
+	client := configuredRedis.Load()
+	if client == nil {
 		metrics.RedisUp.Set(0)
 		return
 	}
 	pingCtx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 
-	start := time.Now()
-	err := RedisClient.Ping(pingCtx).Err()
-	metrics.RedisCommandLatency.Observe(time.Since(start).Seconds())
-	if err != nil {
+	// latencyHook records the round trip.
+	if err := client.Ping(pingCtx).Err(); err != nil {
 		metrics.RedisUp.Set(0)
 		return
 	}
 	metrics.RedisUp.Set(1)
+	if activeRedis.CompareAndSwap(nil, client) {
+		fmt.Println("INFO: Redis is reachable again, caching enabled")
+	}
 }

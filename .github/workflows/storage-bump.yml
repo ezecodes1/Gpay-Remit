@@ -16,6 +16,7 @@ jobs:
         env:
           KEEPER_SECRET_KEY: ${{ secrets.STORAGE_KEEPER_SECRET_KEY }}
           REMITTANCE_HUB_CONTRACT_ID: ${{ secrets.REMITTANCE_HUB_CONTRACT_ID }}
+          PAYMENT_ESCROW_CONTRACT_ID: ${{ secrets.PAYMENT_ESCROW_CONTRACT_ID }}
           ADMIN_ADDRESS: ${{ secrets.STORAGE_KEEPER_ADMIN_ADDRESS }}
           STELLAR_NETWORK: ${{ vars.STELLAR_NETWORK }}
         run: bash scripts/bump-storage.sh

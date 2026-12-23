@@ -128,18 +128,10 @@ pub fn get_upgrade_ready_time(env: &Env) -> u64 {
 
 /// Seed version and pause flag during contract initialization.
 pub fn init_version(env: &Env) {
-    env.storage()
-        .instance()
-        .set(&UpgradeDataKey::Version, &CONTRACT_VERSION);
-    env.storage()
-        .instance()
-        .set(&UpgradeDataKey::MigrationVersion, &CONTRACT_VERSION);
-    env.storage()
-        .instance()
-        .set(&UpgradeDataKey::MigrationPending, &false);
-    env.storage()
-        .instance()
-        .set(&UpgradeDataKey::Paused, &false);
+    crate::storage::set_instance(env, &UpgradeDataKey::Version, &CONTRACT_VERSION);
+    crate::storage::set_instance(env, &UpgradeDataKey::MigrationVersion, &CONTRACT_VERSION);
+    crate::storage::set_instance(env, &UpgradeDataKey::MigrationPending, &false);
+    crate::storage::set_instance(env, &UpgradeDataKey::Paused, &false);
 }
 
 /// Pause the contract. Admin-only.
@@ -148,7 +140,7 @@ pub fn pause(env: &Env, admin: &Address) -> Result<(), UpgradeError> {
     if is_paused(env) {
         return Err(UpgradeError::AlreadyPaused);
     }
-    env.storage().instance().set(&UpgradeDataKey::Paused, &true);
+    crate::storage::set_instance(env, &UpgradeDataKey::Paused, &true);
     env.events().publish((symbol_short!("paused"),), true);
     Ok(())
 }
@@ -159,9 +151,7 @@ pub fn unpause(env: &Env, admin: &Address) -> Result<(), UpgradeError> {
     if !is_paused(env) {
         return Err(UpgradeError::NotPaused);
     }
-    env.storage()
-        .instance()
-        .set(&UpgradeDataKey::Paused, &false);
+    crate::storage::set_instance(env, &UpgradeDataKey::Paused, &false);
     env.events().publish((symbol_short!("paused"),), false);
     Ok(())
 }
@@ -221,18 +211,18 @@ pub fn upgrade_to(
 
     // Remember what to restore on rollback.
     let storage = env.storage().instance();
-    storage.set(&UpgradeDataKey::PreviousVersion, &current);
+    crate::storage::set_instance(env, &UpgradeDataKey::PreviousVersion, &current);
     // Pin the data-layout version so it keeps trailing `Version` until `migrate`.
-    storage.set(&UpgradeDataKey::MigrationVersion, &current);
+    crate::storage::set_instance(env, &UpgradeDataKey::MigrationVersion, &current);
     if let Some(prev) = storage.get::<_, BytesN<32>>(&UpgradeDataKey::StagedWasm) {
-        storage.set(&UpgradeDataKey::PreviousWasm, &prev);
+        crate::storage::set_instance(env, &UpgradeDataKey::PreviousWasm, &prev);
     }
-    storage.set(&UpgradeDataKey::StagedWasm, &new_wasm_hash);
+    crate::storage::set_instance(env, &UpgradeDataKey::StagedWasm, &new_wasm_hash);
 
     // Pause during upgrade
-    storage.set(&UpgradeDataKey::Paused, &true);
-    storage.set(&UpgradeDataKey::MigrationPending, &true);
-    storage.set(&UpgradeDataKey::Version, &target_version);
+    crate::storage::set_instance(env, &UpgradeDataKey::Paused, &true);
+    crate::storage::set_instance(env, &UpgradeDataKey::MigrationPending, &true);
+    crate::storage::set_instance(env, &UpgradeDataKey::Version, &target_version);
 
     // Emit event before WASM swap
     env.events().publish(
@@ -258,12 +248,11 @@ pub fn migrate(env: &Env, admin: &Address) -> Result<u32, UpgradeError> {
     admin.require_auth();
 
     let version = get_version(env);
-    let storage = env.storage().instance();
-    storage.set(&UpgradeDataKey::MigrationVersion, &version);
-    storage.set(&UpgradeDataKey::MigrationPending, &false);
+    crate::storage::set_instance(env, &UpgradeDataKey::MigrationVersion, &version);
+    crate::storage::set_instance(env, &UpgradeDataKey::MigrationPending, &false);
 
     // Unpause
-    storage.set(&UpgradeDataKey::Paused, &false);
+    crate::storage::set_instance(env, &UpgradeDataKey::Paused, &false);
 
     env.events().publish((symbol_short!("migrated"),), version);
 
@@ -289,13 +278,13 @@ pub fn rollback(env: &Env, admin: &Address) -> Result<u32, UpgradeError> {
         .get(&UpgradeDataKey::PreviousVersion)
         .ok_or(UpgradeError::NothingToRollback)?;
 
-    storage.set(&UpgradeDataKey::Version, &restored);
-    storage.set(&UpgradeDataKey::MigrationPending, &false);
-    storage.set(&UpgradeDataKey::Paused, &false);
+    crate::storage::set_instance(env, &UpgradeDataKey::Version, &restored);
+    crate::storage::set_instance(env, &UpgradeDataKey::MigrationPending, &false);
+    crate::storage::set_instance(env, &UpgradeDataKey::Paused, &false);
 
     let previous_wasm: Option<BytesN<32>> = storage.get(&UpgradeDataKey::PreviousWasm);
     match &previous_wasm {
-        Some(h) => storage.set(&UpgradeDataKey::StagedWasm, h),
+        Some(h) => crate::storage::set_instance(env, &UpgradeDataKey::StagedWasm, h),
         None => storage.remove(&UpgradeDataKey::StagedWasm),
     }
     storage.remove(&UpgradeDataKey::PreviousWasm);
@@ -314,9 +303,7 @@ pub fn set_timelock_delay(
     delay_seconds: u64,
 ) -> Result<(), UpgradeError> {
     admin.require_auth();
-    env.storage()
-        .instance()
-        .set(&UpgradeDataKey::TimelockDelay, &delay_seconds);
+    crate::storage::set_instance(env, &UpgradeDataKey::TimelockDelay, &delay_seconds);
     env.events()
         .publish((symbol_short!("timelock"),), delay_seconds);
     Ok(())
@@ -334,13 +321,12 @@ pub fn propose_upgrade(
         return Err(UpgradeError::UpgradeFailed);
     }
 
-    let storage = env.storage().instance();
     let delay = get_timelock_delay(env);
     let ready_time = env.ledger().timestamp() + delay;
 
-    storage.set(&UpgradeDataKey::ProposedWasm, &new_wasm_hash);
-    storage.set(&UpgradeDataKey::UpgradeReadyTime, &ready_time);
-    storage.set(&UpgradeDataKey::UpgradeProposed, &true);
+    crate::storage::set_instance(env, &UpgradeDataKey::ProposedWasm, &new_wasm_hash);
+    crate::storage::set_instance(env, &UpgradeDataKey::UpgradeReadyTime, &ready_time);
+    crate::storage::set_instance(env, &UpgradeDataKey::UpgradeProposed, &true);
 
     env.events()
         .publish((symbol_short!("prop_upg"),), (new_wasm_hash, ready_time));
@@ -371,16 +357,16 @@ pub fn execute_upgrade(env: &Env, admin: &Address) -> Result<(), UpgradeError> {
         .checked_add(1)
         .ok_or(UpgradeError::UpgradeFailed)?;
 
-    storage.set(&UpgradeDataKey::PreviousVersion, &current_version);
-    storage.set(&UpgradeDataKey::MigrationVersion, &current_version);
+    crate::storage::set_instance(env, &UpgradeDataKey::PreviousVersion, &current_version);
+    crate::storage::set_instance(env, &UpgradeDataKey::MigrationVersion, &current_version);
     if let Some(prev) = storage.get::<_, BytesN<32>>(&UpgradeDataKey::StagedWasm) {
-        storage.set(&UpgradeDataKey::PreviousWasm, &prev);
+        crate::storage::set_instance(env, &UpgradeDataKey::PreviousWasm, &prev);
     }
-    storage.set(&UpgradeDataKey::StagedWasm, &proposed_hash);
-    storage.set(&UpgradeDataKey::Paused, &true);
-    storage.set(&UpgradeDataKey::MigrationPending, &true);
-    storage.set(&UpgradeDataKey::Version, &target_version);
-    storage.set(&UpgradeDataKey::UpgradeProposed, &false);
+    crate::storage::set_instance(env, &UpgradeDataKey::StagedWasm, &proposed_hash);
+    crate::storage::set_instance(env, &UpgradeDataKey::Paused, &true);
+    crate::storage::set_instance(env, &UpgradeDataKey::MigrationPending, &true);
+    crate::storage::set_instance(env, &UpgradeDataKey::Version, &target_version);
+    crate::storage::set_instance(env, &UpgradeDataKey::UpgradeProposed, &false);
     storage.remove(&UpgradeDataKey::ProposedWasm);
     storage.remove(&UpgradeDataKey::UpgradeReadyTime);
 
@@ -401,7 +387,7 @@ pub fn cancel_upgrade(env: &Env, admin: &Address) -> Result<(), UpgradeError> {
     }
 
     let storage = env.storage().instance();
-    storage.set(&UpgradeDataKey::UpgradeProposed, &false);
+    crate::storage::set_instance(env, &UpgradeDataKey::UpgradeProposed, &false);
     storage.remove(&UpgradeDataKey::ProposedWasm);
     storage.remove(&UpgradeDataKey::UpgradeReadyTime);
 

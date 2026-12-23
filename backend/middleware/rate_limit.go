@@ -75,8 +75,8 @@ func GetRateLimiter(cfg *config.Config) *RateLimiter {
 // instead of sharing — and being unable to reconfigure — the process-wide
 // singleton.
 func newRateLimiter(cfg *config.Config, cleanupInterval, staleAfter time.Duration) *RateLimiter {
-	if os.Getenv("RATE_LIMIT_BACKEND") == "redis" && utils.RedisClient == nil {
-		fmt.Println("WARNING: RATE_LIMIT_BACKEND is set to redis but RedisClient is nil; falling back to in-memory rate limiter")
+	if os.Getenv("RATE_LIMIT_BACKEND") == "redis" && utils.Redis() == nil {
+		fmt.Println("WARNING: RATE_LIMIT_BACKEND is set to redis but Redis is unavailable; using the in-memory rate limiter until it recovers")
 	}
 
 	rl := &RateLimiter{
@@ -135,14 +135,14 @@ func (rl *RateLimiter) IncrementAndCheck(key string, maxRequests int, window tim
 
 func (rl *RateLimiter) IncrementAndCheckContext(ctx context.Context, key string, maxRequests int, window time.Duration) (allowed bool, remaining int, resetAt time.Time) {
 	backend := os.Getenv("RATE_LIMIT_BACKEND")
-	if backend != "memory" && utils.RedisClient != nil {
+	if redisClient := utils.Redis(); backend != "memory" && redisClient != nil {
 		redisKey := fmt.Sprintf("rate_limit:%s", key)
-		count, err := utils.RedisClient.Incr(ctx, redisKey).Result()
+		count, err := redisClient.Incr(ctx, redisKey).Result()
 		if err == nil {
 			if count == 1 {
-				utils.RedisClient.Expire(ctx, redisKey, window)
+				redisClient.Expire(ctx, redisKey, window)
 			}
-			ttl, errTTL := utils.RedisClient.TTL(ctx, redisKey).Result()
+			ttl, errTTL := redisClient.TTL(ctx, redisKey).Result()
 			if errTTL != nil || ttl < 0 {
 				ttl = window
 			}
@@ -186,9 +186,9 @@ func (rl *RateLimiter) IncrementAndCheckContext(ctx context.Context, key string,
 
 // ResetUserLimit resets the rate limit for a specific user/endpoint (admin function)
 func (rl *RateLimiter) ResetUserLimit(key string) {
-	if utils.RedisClient != nil {
+	if redisClient := utils.Redis(); redisClient != nil {
 		ctx := context.Background()
-		_ = utils.RedisClient.Del(ctx, fmt.Sprintf("rate_limit:%s", key)).Err()
+		_ = redisClient.Del(ctx, fmt.Sprintf("rate_limit:%s", key)).Err()
 	}
 	rl.mu.Lock()
 	defer rl.mu.Unlock()

@@ -82,10 +82,10 @@ func main() {
 	if err := utils.InitRedis(cfg.RedisAddr, cfg.RedisPassword, cfg.RedisDB); err != nil {
 		logger.Log.WithField("error", err).Warn("Redis unavailable — continuing without cache")
 	} else {
-		if utils.RedisClient != nil {
-			utils.RedisClient.AddHook(tracing.NewRedisHook())
+		utils.AddRedisHook(tracing.NewRedisHook())
+		if utils.Redis() != nil {
+			logger.Log.WithField("addr", cfg.RedisAddr).Info("Redis connected")
 		}
-		logger.Log.WithField("addr", cfg.RedisAddr).Info("Redis connected")
 	}
 
 	router := gin.New()
@@ -210,7 +210,7 @@ func main() {
 func registerRoutes(router *gin.Engine, db, readDB *gorm.DB, cfg *config.Config) {
 	router.GET("/metrics", gin.WrapH(metrics.Handler()))
 
-	healthHandler := handlers.NewHealthHandlerWithRedis(db, cfg, utils.RedisClient)
+	healthHandler := handlers.NewHealthHandlerWithRedis(db, cfg, utils.Redis())
 	router.GET("/health", healthHandler.Health)
 	router.GET("/health/ready", healthHandler.Ready)
 	router.GET("/health/live", healthHandler.Live)
@@ -338,7 +338,7 @@ func registerRoutes(router *gin.Engine, db, readDB *gorm.DB, cfg *config.Config)
 			emailService := services.NewEmailService(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPassword, cfg.SMTPFrom, cfg.EmailEnabled).WithDB(db)
 			emailPrefHandler := handlers.NewEmailPreferencesHandler(db)
 			protected.GET("/email-preferences", emailPrefHandler.GetEmailPreferences)
-			protected.PUT("/email-preferences", emailPrefHandler.UpdateEmailPreferences).WithDB(db)
+			protected.PUT("/email-preferences", emailPrefHandler.UpdateEmailPreferences)
 			paymentRequestHandler := handlers.NewPaymentRequestHandler(db, feeService, emailService)
 			protected.POST("/payment-requests", paymentRequestHandler.CreatePaymentRequest)
 			protected.GET("/payment-requests", paymentRequestHandler.ListPaymentRequests)
@@ -473,7 +473,7 @@ func registerRoutes(router *gin.Engine, db, readDB *gorm.DB, cfg *config.Config)
 			emailService := services.NewEmailService(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPassword, cfg.SMTPFrom, cfg.EmailEnabled).WithDB(db)
 			emailPrefHandler := handlers.NewEmailPreferencesHandler(db)
 			protected.GET("/email-preferences", emailPrefHandler.GetEmailPreferences)
-			protected.PUT("/email-preferences", emailPrefHandler.UpdateEmailPreferences).WithDB(db)
+			protected.PUT("/email-preferences", emailPrefHandler.UpdateEmailPreferences)
 			paymentRequestHandler := handlers.NewPaymentRequestHandler(db, feeService, emailService)
 			protected.POST("/payment-requests", paymentRequestHandler.CreatePaymentRequest)
 			protected.GET("/payment-requests", paymentRequestHandler.ListPaymentRequests)

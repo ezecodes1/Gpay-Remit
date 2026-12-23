@@ -4,7 +4,7 @@
 - **SEV-1**
 
 ## Symptoms
-- Alert: `StellarHorizonUnreachable` or transaction submissions failing with network timeout.
+- Alert: `StellarHorizonDown` (`gpay_remit_stellar_horizon_up == 0` for 1 minute) or transaction submissions failing with network timeout.
 - Backend logs show: `horizon client: request timed out`, `504 Gateway Timeout from Horizon`, `Stellar ledger lag detected`.
 - Remittance creation fails or hangs in `pending` state.
 

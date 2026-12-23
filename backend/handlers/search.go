@@ -78,7 +78,6 @@ func (h *SearchHandler) SearchTransactions(c *gin.Context) {
 
 	// Search mode: "exact" for full-text search, "fuzzy" for trigram similarity
 	searchMode := c.DefaultQuery("search_mode", "exact")
-	similarityThreshold := c.DefaultQuery("similarity", "0.3")
 
 	// Sorting - validate and sanitize sort parameters
 	sortBy := c.DefaultQuery("sort_by", "created_at")

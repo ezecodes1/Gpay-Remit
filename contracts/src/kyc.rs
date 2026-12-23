@@ -89,9 +89,7 @@ pub struct MockKycOracleContract;
 impl MockKycOracleContract {
     pub fn init_kyc(env: Env, admin: Address) {
         admin.require_auth();
-        env.storage()
-            .instance()
-            .set(&Symbol::new(&env, "admin"), &admin);
+        crate::storage::set_instance(&env, &Symbol::new(&env, "admin"), &admin);
     }
 
     pub fn set_status(env: Env, admin: Address, account: Address, status: u32) {

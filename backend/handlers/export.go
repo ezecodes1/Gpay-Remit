@@ -122,7 +122,7 @@ func (h *ExportHandler) ExportTransactions(c *gin.Context) {
 	// For CSV, generate immediately (small and fast)
 	if format == "csv" {
 		var payments []models.Payment
-		if err := query.Order("created_at DESC").Limit(pageSizeNum).Find(&payments).Error; err != nil {
+		if err := query.Order("created_at DESC").Limit(pageSizeNum).Offset(offset).Find(&payments).Error; err != nil {
 			c.Error(errors.NewInternalError("Failed to fetch transactions", err))
 			return
 		}

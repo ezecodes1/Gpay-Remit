@@ -11,7 +11,6 @@ import (
 
 	"github.com/Gpay-Remit/gpay-remit/config"
 	"github.com/Gpay-Remit/gpay-remit/middleware"
-	"github.com/Gpay-Remit/gpay-remit/models"
 	"github.com/Gpay-Remit/gpay-remit/services"
 	"github.com/Gpay-Remit/gpay-remit/utils"
 	"github.com/gin-gonic/gin"

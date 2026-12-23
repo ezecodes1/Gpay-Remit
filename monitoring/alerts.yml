@@ -13,7 +13,9 @@ groups:
           severity: critical
         annotations:
           summary: "Gpay-Remit HTTP 5xx error rate is above 5%"
-          description: "The five-minute HTTP 5xx error ratio is above 5% (current value: {{ $value | humanizePercentage }})."
+          description: >-
+            The five-minute HTTP 5xx error ratio is above 5% (current value:
+            {{ $value | humanizePercentage }}).
 
       - alert: GpayRemitDatabasePoolExhaustion
         expr: |
@@ -51,7 +53,9 @@ groups:
           severity: warning
         annotations:
           summary: "Gpay-Remit webhook failure rate is above 20%"
-          description: "The five-minute webhook failure ratio is above 20% (current value: {{ $value | humanizePercentage }})."
+          description: >-
+            The five-minute webhook failure ratio is above 20% (current value:
+            {{ $value | humanizePercentage }}).
 
       - alert: GpayRemitAPIP99Latency
         expr: |
@@ -65,7 +69,9 @@ groups:
           severity: warning
         annotations:
           summary: "Gpay-Remit API p99 latency is above one second"
-          description: "The API p99 latency has been above one second for five minutes (current value: {{ $value | humanizeDuration }})."
+          description: >-
+            The API p99 latency has been above one second for five minutes (current value:
+            {{ $value | humanizeDuration }}).
 
   - name: gpay-remit.contracts
     rules:

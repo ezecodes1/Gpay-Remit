@@ -21,9 +21,7 @@ pub fn track_storage_entry(env: &Env, added: bool) {
     } else {
         count.saturating_sub(1)
     };
-    env.storage()
-        .instance()
-        .set(&StorageKey::EntryCount, &count);
+    set_instance(env, &StorageKey::EntryCount, &count);
 
     let threshold: u32 = env
         .storage()
@@ -40,9 +38,7 @@ pub fn track_storage_entry(env: &Env, added: bool) {
 
 /// Set the storage entry threshold that emits an alert event.
 pub fn set_storage_threshold(env: &Env, threshold: u32) {
-    env.storage()
-        .instance()
-        .set(&StorageKey::Threshold, &threshold);
+    set_instance(env, &StorageKey::Threshold, &threshold);
 }
 
 /// View the total number of tracked persistent and instance storage entries.
@@ -71,6 +67,25 @@ pub fn storage_alert_name() -> Symbol {
 pub const PERSISTENT_TTL_THRESHOLD: u32 = 120_960;
 /// Ledgers an entry is extended to on each write (about 30 days).
 pub const PERSISTENT_TTL_EXTEND_TO: u32 = 518_400;
+
+/// `bump_all` extends any entry that has less than this left (about 29 days), so
+/// every keeper run renews entries to the full 30 days. Reusing the 7-day write
+/// threshold would skip entries until their last week, where one missed weekly
+/// run could let them expire.
+pub const KEEPER_TTL_THRESHOLD: u32 = PERSISTENT_TTL_EXTEND_TO - 17_280;
+
+/// Write an instance entry and extend the TTL of the contract instance (and
+/// its code), so state kept in instance storage does not expire.
+pub fn set_instance<K, V>(env: &Env, key: &K, value: &V)
+where
+    K: IntoVal<Env, Val>,
+    V: IntoVal<Env, Val>,
+{
+    env.storage().instance().set(key, value);
+    env.storage()
+        .instance()
+        .extend_ttl(PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+}
 
 /// Write a persistent entry and extend its TTL, so data written through this
 /// path does not expire after the default ~7 days.
@@ -141,9 +156,13 @@ pub fn get_storage_threshold(env: &Env) -> u32 {
         .unwrap_or(DEFAULT_STORAGE_THRESHOLD)
 }
 
-/// Extend the TTL of every indexed entry in every subsystem, and of the indexes
-/// themselves. Entries that no longer exist are skipped.
+/// Extend the TTL of every indexed entry in every subsystem, of the indexes
+/// themselves, and of the contract instance and its code. Entries that no longer
+/// exist are skipped.
 pub fn bump_all(env: &Env) {
+    env.storage()
+        .instance()
+        .extend_ttl(KEEPER_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
     for subsystem in subsystems().iter() {
         let Some(index) = env
             .storage()
@@ -156,14 +175,14 @@ pub fn bump_all(env: &Env) {
             if env.storage().persistent().has(&key) {
                 env.storage().persistent().extend_ttl(
                     &key,
-                    PERSISTENT_TTL_THRESHOLD,
+                    KEEPER_TTL_THRESHOLD,
                     PERSISTENT_TTL_EXTEND_TO,
                 );
             }
         }
         env.storage().persistent().extend_ttl(
             subsystem,
-            PERSISTENT_TTL_THRESHOLD,
+            KEEPER_TTL_THRESHOLD,
             PERSISTENT_TTL_EXTEND_TO,
         );
     }

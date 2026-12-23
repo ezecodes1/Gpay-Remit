@@ -10,6 +10,8 @@ use soroban_sdk::{
     Map, String, Vec,
 };
 
+// Soroban allows at most 50 variants per error enum. Codes 20, 28 and 29 belonged to
+// variants that were never returned; keep them unused so other codes stay stable.
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
@@ -52,8 +54,6 @@ pub enum Error {
     UnauthorizedCaller = 18,
     /// Not enough funds are available in escrow.
     InsufficientFunds = 19,
-    /// Currency conversion failed.
-    ConversionFailed = 20,
     /// Fee percentage must be within bounds (0–10000 bps).
     InvalidFeePercentage = 21,
     /// Partial release is disabled for this escrow.
@@ -68,10 +68,6 @@ pub enum Error {
     NoFundsAvailable = 26,
     /// Refund amount is invalid (<= 0 or exceeds available).
     InvalidRefundAmount = 27,
-    /// Provided signature does not match expected signer.
-    SignatureMismatch = 28,
-    /// Oracle call or validation failed.
-    OracleFailure = 29,
     /// Current timestamp has not reached the required time.
     TimestampNotReached = 30,
     /// Approval is required before continuing.
@@ -578,22 +574,14 @@ impl PaymentEscrowContract {
             panic!("Already initialized");
         }
 
-        env.storage().instance().set(&DataKey::Admin, &admin);
+        crate::storage::set_instance(&env, &DataKey::Admin, &admin);
         admin_multisig::init(&env, &admin);
-        env.storage().instance().set(&DataKey::EscrowCounter, &0u64);
-        env.storage()
-            .instance()
-            .set(&DataKey::RecurringCounter, &0u64);
-        env.storage()
-            .instance()
-            .set(&DataKey::SupportedAssets, &Vec::<Asset>::new(&env));
-        env.storage()
-            .instance()
-            .set(&DataKey::PlatformFeePercentage, &0i128);
-        env.storage()
-            .instance()
-            .set(&DataKey::ProcessingFeePercentage, &0i128);
-        env.storage().instance().set(&DataKey::KycEnabled, &false);
+        crate::storage::set_instance(&env, &DataKey::EscrowCounter, &0u64);
+        crate::storage::set_instance(&env, &DataKey::RecurringCounter, &0u64);
+        crate::storage::set_instance(&env, &DataKey::SupportedAssets, &Vec::<Asset>::new(&env));
+        crate::storage::set_instance(&env, &DataKey::PlatformFeePercentage, &0i128);
+        crate::storage::set_instance(&env, &DataKey::ProcessingFeePercentage, &0i128);
+        crate::storage::set_instance(&env, &DataKey::KycEnabled, &false);
 
         upgradeable::init_version(&env);
     }
@@ -612,9 +600,7 @@ impl PaymentEscrowContract {
             .get(&DataKey::SupportedAssets)
             .unwrap();
         assets.push_back(asset);
-        env.storage()
-            .instance()
-            .set(&DataKey::SupportedAssets, &assets);
+        crate::storage::set_instance(&env, &DataKey::SupportedAssets, &assets);
 
         events::emit(
             &env,
@@ -640,9 +626,7 @@ impl PaymentEscrowContract {
             return Err(Error::InvalidFeePercentage);
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::PlatformFeePercentage, &fee_percentage);
+        crate::storage::set_instance(&env, &DataKey::PlatformFeePercentage, &fee_percentage);
 
         events::emit(
             &env,
@@ -677,9 +661,7 @@ impl PaymentEscrowContract {
             return Err(Error::InvalidFeePercentage);
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::ProcessingFeePercentage, &fee_percentage);
+        crate::storage::set_instance(&env, &DataKey::ProcessingFeePercentage, &fee_percentage);
 
         events::emit(
             &env,
@@ -710,9 +692,7 @@ impl PaymentEscrowContract {
             return Err(Error::Unauthorized);
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::FeeWallet, &fee_wallet);
+        crate::storage::set_instance(&env, &DataKey::FeeWallet, &fee_wallet);
 
         events::emit(
             &env,
@@ -744,9 +724,7 @@ impl PaymentEscrowContract {
             return Err(Error::InvalidAmount);
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::ForexFeePercentage, &fee_percentage);
+        crate::storage::set_instance(&env, &DataKey::ForexFeePercentage, &fee_percentage);
 
         events::emit(
             &env,
@@ -774,9 +752,7 @@ impl PaymentEscrowContract {
             return Err(Error::InvalidAmount);
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::ComplianceFeePercentage, &fee_percentage);
+        crate::storage::set_instance(&env, &DataKey::ComplianceFeePercentage, &fee_percentage);
 
         events::emit(
             &env,
@@ -809,8 +785,8 @@ impl PaymentEscrowContract {
             return Err(Error::InvalidAmount);
         }
 
-        env.storage().instance().set(&DataKey::MinFee, &min_fee);
-        env.storage().instance().set(&DataKey::MaxFee, &max_fee);
+        crate::storage::set_instance(&env, &DataKey::MinFee, &min_fee);
+        crate::storage::set_instance(&env, &DataKey::MaxFee, &max_fee);
 
         events::emit(
             &env,
@@ -854,9 +830,7 @@ impl PaymentEscrowContract {
         let contract_address = env.current_contract_address();
         token_client.transfer(&contract_address, &fee_destination, &collected);
 
-        env.storage()
-            .instance()
-            .set(&DataKey::FeesByType(fee_type), &0i128);
+        crate::storage::set_instance(&env, &DataKey::FeesByType(fee_type), &0i128);
 
         let total_collected: i128 = env
             .storage()
@@ -866,9 +840,7 @@ impl PaymentEscrowContract {
         let new_total = total_collected
             .checked_sub(collected)
             .ok_or(Error::ArithmeticOverflow)?;
-        env.storage()
-            .instance()
-            .set(&DataKey::CollectedFees, &new_total);
+        crate::storage::set_instance(&env, &DataKey::CollectedFees, &new_total);
 
         events::emit(
             &env,
@@ -978,9 +950,11 @@ impl PaymentEscrowContract {
                 );
             }
         }
-        env.storage()
-            .instance()
-            .set(&DataKey::NotificationHistory(payload.escrow_id), &history);
+        crate::storage::set_instance(
+            env,
+            &DataKey::NotificationHistory(payload.escrow_id),
+            &history,
+        );
     }
 
     fn is_supported_asset(env: &Env, asset: &Asset) -> bool {
@@ -1135,8 +1109,8 @@ impl PaymentEscrowContract {
             last_check_ledger: 0,
         };
 
-        env.storage().instance().set(&DataKey::KycConfig, &config);
-        env.storage().instance().set(&DataKey::KycEnabled, &true);
+        crate::storage::set_instance(&env, &DataKey::KycConfig, &config);
+        crate::storage::set_instance(&env, &DataKey::KycEnabled, &true);
 
         events::emit(
             &env,
@@ -1169,9 +1143,7 @@ impl PaymentEscrowContract {
             .get(&DataKey::ComplianceRules)
             .unwrap_or_else(|| Vec::new(&env));
         rules.push_back(rule);
-        env.storage()
-            .instance()
-            .set(&DataKey::ComplianceRules, &rules);
+        crate::storage::set_instance(&env, &DataKey::ComplianceRules, &rules);
 
         events::emit(
             &env,
@@ -1199,9 +1171,7 @@ impl PaymentEscrowContract {
             return Err(Error::Unauthorized);
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::UserJurisdiction(user.clone()), &country);
+        crate::storage::set_instance(&env, &DataKey::UserJurisdiction(user.clone()), &country);
 
         events::emit(
             &env,
@@ -1282,12 +1252,8 @@ impl PaymentEscrowContract {
             .get(&DataKey::Escrow(escrow_id))
             .ok_or(Error::EscrowNotFound)?;
         escrow.compliant = true;
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
-        env.storage()
-            .instance()
-            .set(&DataKey::EscrowComplianceOverride(escrow_id), &true);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::EscrowComplianceOverride(escrow_id), &true);
 
         events::emit(
             &env,
@@ -1435,9 +1401,7 @@ impl PaymentEscrowContract {
             .ok_or(Error::EscrowNotFound)?;
 
         escrow.kyc_compliant = true;
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         events::emit(
             &env,
@@ -1530,7 +1494,10 @@ impl PaymentEscrowContract {
         if upgradeable::is_paused(&env) {
             return Err(Error::ContractPaused);
         }
-        if emergency_pause::is_function_paused(&env, &soroban_sdk::Symbol::new(&env, "create_escrow")) {
+        if emergency_pause::is_function_paused(
+            &env,
+            &soroban_sdk::Symbol::new(&env, "create_escrow"),
+        ) {
             return Err(Error::ContractPaused);
         }
         sender.require_auth();
@@ -1702,16 +1669,13 @@ impl PaymentEscrowContract {
             }
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(counter), &escrow);
-        env.storage().instance().set(
+        crate::storage::set_instance(&env, &DataKey::Escrow(counter), &escrow);
+        crate::storage::set_instance(
+            &env,
             &DataKey::EscrowCreatedLedger(counter),
             &env.ledger().sequence(),
         );
-        env.storage()
-            .instance()
-            .set(&DataKey::EscrowCounter, &counter);
+        crate::storage::set_instance(&env, &DataKey::EscrowCounter, &counter);
 
         events::emit(
             &env,
@@ -1834,16 +1798,13 @@ impl PaymentEscrowContract {
             milestones: Vec::new(&env),
         };
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(counter), &escrow);
-        env.storage().instance().set(
+        crate::storage::set_instance(&env, &DataKey::Escrow(counter), &escrow);
+        crate::storage::set_instance(
+            &env,
             &DataKey::EscrowCreatedLedger(counter),
             &env.ledger().sequence(),
         );
-        env.storage()
-            .instance()
-            .set(&DataKey::EscrowCounter, &counter);
+        crate::storage::set_instance(&env, &DataKey::EscrowCounter, &counter);
 
         events::emit(
             &env,
@@ -1952,9 +1913,7 @@ impl PaymentEscrowContract {
             escrow.status = EscrowStatus::Funded;
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         let deposit_status = if escrow.deposited_amount == escrow.amount {
             symbol_short!("funded")
@@ -2075,9 +2034,7 @@ impl PaymentEscrowContract {
             escrow.status = EscrowStatus::Funded;
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         events::emit(
             &env,
@@ -2296,9 +2253,7 @@ impl PaymentEscrowContract {
             return Err(Error::InvalidStatus);
         }
         hooks.push_back(config);
-        env.storage()
-            .instance()
-            .set(&DataKey::NotificationHooks(escrow_id), &hooks);
+        crate::storage::set_instance(&env, &DataKey::NotificationHooks(escrow_id), &hooks);
 
         events::emit(
             &env,
@@ -2361,13 +2316,10 @@ impl PaymentEscrowContract {
             created_at: env.ledger().timestamp(),
         };
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Recurring(counter), &recurring);
-        env.storage()
-            .instance()
-            .set(&DataKey::RecurringCounter, &counter);
-        env.storage().instance().set(
+        crate::storage::set_instance(&env, &DataKey::Recurring(counter), &recurring);
+        crate::storage::set_instance(&env, &DataKey::RecurringCounter, &counter);
+        crate::storage::set_instance(
+            &env,
             &DataKey::RecurringHistory(counter),
             &Vec::<RecurringPayment>::new(&env),
         );
@@ -2421,9 +2373,7 @@ impl PaymentEscrowContract {
                 .get(&DataKey::Escrow(escrow_id))
                 .ok_or(Error::EscrowNotFound)?;
             escrow.allow_partial_release = false;
-            env.storage()
-                .instance()
-                .set(&DataKey::Escrow(escrow_id), &escrow);
+            crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
         }
 
         recurring.processed_count = recurring
@@ -2436,9 +2386,7 @@ impl PaymentEscrowContract {
         if recurring.processed_count >= recurring.config.count {
             recurring.cancelled = true;
         }
-        env.storage()
-            .instance()
-            .set(&DataKey::Recurring(recurring_id), &recurring);
+        crate::storage::set_instance(&env, &DataKey::Recurring(recurring_id), &recurring);
 
         let mut history: Vec<RecurringPayment> = env
             .storage()
@@ -2450,9 +2398,7 @@ impl PaymentEscrowContract {
             processed_at: now,
             sequence: recurring.processed_count,
         });
-        env.storage()
-            .instance()
-            .set(&DataKey::RecurringHistory(recurring_id), &history);
+        crate::storage::set_instance(&env, &DataKey::RecurringHistory(recurring_id), &history);
 
         events::emit(
             &env,
@@ -2484,9 +2430,7 @@ impl PaymentEscrowContract {
             return Err(Error::UnauthorizedCaller);
         }
         recurring.cancelled = true;
-        env.storage()
-            .instance()
-            .set(&DataKey::Recurring(recurring_id), &recurring);
+        crate::storage::set_instance(&env, &DataKey::Recurring(recurring_id), &recurring);
 
         events::emit(
             &env,
@@ -2530,9 +2474,7 @@ impl PaymentEscrowContract {
         }
 
         escrow.status = EscrowStatus::Approved;
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         events::emit(
             &env,
@@ -2585,9 +2527,7 @@ impl PaymentEscrowContract {
         }
 
         escrow.release_conditions.expiration_timestamp = new_expiration;
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         events::emit(
             &env,
@@ -2665,9 +2605,7 @@ impl PaymentEscrowContract {
         let current_time = env.ledger().timestamp();
         if current_time > escrow.release_conditions.expiration_timestamp {
             escrow.status = EscrowStatus::Expired;
-            env.storage()
-                .instance()
-                .set(&DataKey::Escrow(escrow_id), &escrow);
+            crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
             return Err(Error::Expired);
         }
 
@@ -2734,9 +2672,7 @@ impl PaymentEscrowContract {
         escrow.status = EscrowStatus::Released;
         escrow.release_timestamp = current_time;
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         if escrow.multi_party_enabled {
             if let Some(mut config) = env
@@ -2745,9 +2681,7 @@ impl PaymentEscrowContract {
                 .get::<_, MultiPartyConfig>(&DataKey::EscrowApprovals(escrow_id))
             {
                 config.finalized = true;
-                env.storage()
-                    .instance()
-                    .set(&DataKey::EscrowApprovals(escrow_id), &config);
+                crate::storage::set_instance(&env, &DataKey::EscrowApprovals(escrow_id), &config);
             }
         }
 
@@ -2810,9 +2744,7 @@ impl PaymentEscrowContract {
         let current_time = env.ledger().timestamp();
         if current_time > escrow.release_conditions.expiration_timestamp {
             escrow.status = EscrowStatus::Expired;
-            env.storage()
-                .instance()
-                .set(&DataKey::Escrow(escrow_id), &escrow);
+            crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
             return Err(Error::Expired);
         }
 
@@ -2876,9 +2808,7 @@ impl PaymentEscrowContract {
             escrow.release_timestamp = current_time;
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         events::emit(
             &env,
@@ -2936,7 +2866,10 @@ impl PaymentEscrowContract {
         if upgradeable::is_paused(&env) {
             return Err(Error::ContractPaused);
         }
-        if emergency_pause::is_function_paused(&env, &soroban_sdk::Symbol::new(&env, "release_escrow")) {
+        if emergency_pause::is_function_paused(
+            &env,
+            &soroban_sdk::Symbol::new(&env, "release_escrow"),
+        ) {
             return Err(Error::ContractPaused);
         }
         caller.require_auth();
@@ -2987,9 +2920,7 @@ impl PaymentEscrowContract {
         let current_time = env.ledger().timestamp();
         if current_time > escrow.release_conditions.expiration_timestamp {
             escrow.status = EscrowStatus::Expired;
-            env.storage()
-                .instance()
-                .set(&DataKey::Escrow(escrow_id), &escrow);
+            crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
             return Err(Error::Expired);
         }
 
@@ -3042,9 +2973,7 @@ impl PaymentEscrowContract {
 
         escrow.release_timestamp = current_time;
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         if escrow.multi_party_enabled {
             if let Some(mut config) = env
@@ -3054,9 +2983,11 @@ impl PaymentEscrowContract {
             {
                 if escrow.released_amount >= escrow.deposited_amount {
                     config.finalized = true;
-                    env.storage()
-                        .instance()
-                        .set(&DataKey::EscrowApprovals(escrow_id), &config);
+                    crate::storage::set_instance(
+                        &env,
+                        &DataKey::EscrowApprovals(escrow_id),
+                        &config,
+                    );
                 }
             }
         }
@@ -3094,9 +3025,7 @@ impl PaymentEscrowContract {
         }
 
         escrow.allow_partial_release = true;
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         events::emit(
             &env,
@@ -3145,9 +3074,7 @@ impl PaymentEscrowContract {
         };
 
         escrow.release_conditions.conditions.push_back(condition);
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         events::emit(
             &env,
@@ -3183,9 +3110,7 @@ impl PaymentEscrowContract {
         }
 
         escrow.release_conditions.operator = operator;
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         events::emit(
             &env,
@@ -3258,9 +3183,7 @@ impl PaymentEscrowContract {
             }
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         let all_passed = match escrow.release_conditions.operator {
             ConditionOperator::And => {
@@ -3313,9 +3236,7 @@ impl PaymentEscrowContract {
             .checked_add(1)
             .unwrap_or(escrow.release_conditions.current_approvals);
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         events::emit(
             &env,
@@ -3351,9 +3272,7 @@ impl PaymentEscrowContract {
         }
 
         escrow.release_conditions.min_approvals = min_approvals;
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         events::emit(
             &env,
@@ -3506,9 +3425,7 @@ impl PaymentEscrowContract {
         escrow.status = EscrowStatus::Refunded;
         escrow.refund_timestamp = current_time;
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         if escrow.multi_party_enabled {
             if let Some(mut config) = env
@@ -3517,9 +3434,7 @@ impl PaymentEscrowContract {
                 .get::<_, MultiPartyConfig>(&DataKey::EscrowApprovals(escrow_id))
             {
                 config.finalized = true;
-                env.storage()
-                    .instance()
-                    .set(&DataKey::EscrowApprovals(escrow_id), &config);
+                crate::storage::set_instance(&env, &DataKey::EscrowApprovals(escrow_id), &config);
             }
         }
 
@@ -3673,9 +3588,7 @@ impl PaymentEscrowContract {
             escrow.refund_timestamp = current_time;
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         events::emit(
             &env,
@@ -3842,9 +3755,7 @@ impl PaymentEscrowContract {
             escrow.status = EscrowStatus::Refunded;
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         if escrow.multi_party_enabled {
             if let Some(mut config) = env
@@ -3854,9 +3765,11 @@ impl PaymentEscrowContract {
             {
                 if total_processed >= escrow.deposited_amount {
                     config.finalized = true;
-                    env.storage()
-                        .instance()
-                        .set(&DataKey::EscrowApprovals(escrow_id), &config);
+                    crate::storage::set_instance(
+                        &env,
+                        &DataKey::EscrowApprovals(escrow_id),
+                        &config,
+                    );
                 }
             }
         }
@@ -3906,9 +3819,7 @@ impl PaymentEscrowContract {
             return Err(Error::InvalidFeePercentage);
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::EscrowCancellationConfig(escrow_id), &config);
+        crate::storage::set_instance(&env, &DataKey::EscrowCancellationConfig(escrow_id), &config);
 
         Ok(())
     }
@@ -3938,7 +3849,7 @@ impl PaymentEscrowContract {
             .storage()
             .instance()
             .get(&DataKey::Escrow(escrow_id))
-            .ok_or({ Error::EscrowNotFound })?;
+            .ok_or(Error::EscrowNotFound)?;
 
         let stored_admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
         if caller != escrow.sender && caller != stored_admin {
@@ -4008,9 +3919,7 @@ impl PaymentEscrowContract {
         let _ = reason;
 
         escrow.status = EscrowStatus::Cancelled;
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         events::emit(
             &env,
@@ -4074,12 +3983,8 @@ impl PaymentEscrowContract {
         };
 
         escrow.multi_party_enabled = true;
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
-        env.storage()
-            .instance()
-            .set(&DataKey::EscrowApprovals(escrow_id), &config);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::EscrowApprovals(escrow_id), &config);
 
         events::emit(
             &env,
@@ -4131,9 +4036,7 @@ impl PaymentEscrowContract {
         }
 
         config.whitelisted_approvers.push_back(new_approver.clone());
-        env.storage()
-            .instance()
-            .set(&DataKey::EscrowApprovals(escrow_id), &config);
+        crate::storage::set_instance(&env, &DataKey::EscrowApprovals(escrow_id), &config);
 
         events::emit(
             &env,
@@ -4199,9 +4102,7 @@ impl PaymentEscrowContract {
 
         config.approvals.remove(approver.clone());
         config.whitelisted_approvers = new_approvers;
-        env.storage()
-            .instance()
-            .set(&DataKey::EscrowApprovals(escrow_id), &config);
+        crate::storage::set_instance(&env, &DataKey::EscrowApprovals(escrow_id), &config);
 
         events::emit(
             &env,
@@ -4265,9 +4166,7 @@ impl PaymentEscrowContract {
         let approval_count = config.approvals.len();
         let quorum_met = approval_count >= config.required_approvals;
 
-        env.storage()
-            .instance()
-            .set(&DataKey::EscrowApprovals(escrow_id), &config);
+        crate::storage::set_instance(&env, &DataKey::EscrowApprovals(escrow_id), &config);
 
         events::emit(
             &env,
@@ -4324,9 +4223,7 @@ impl PaymentEscrowContract {
         }
 
         config.approvals.remove(approver.clone());
-        env.storage()
-            .instance()
-            .set(&DataKey::EscrowApprovals(escrow_id), &config);
+        crate::storage::set_instance(&env, &DataKey::EscrowApprovals(escrow_id), &config);
 
         events::emit(
             &env,
@@ -4415,15 +4312,11 @@ impl PaymentEscrowContract {
             resolved_at: 0,
         };
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Dispute(escrow_id), &dispute);
+        crate::storage::set_instance(&env, &DataKey::Dispute(escrow_id), &dispute);
 
         escrow.status = EscrowStatus::Disputed;
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         events::emit(
             &env,
@@ -4523,9 +4416,7 @@ impl PaymentEscrowContract {
                 ResolutionOutcome::FavorRecipient,
             )?;
         } else {
-            env.storage()
-                .instance()
-                .set(&DataKey::Dispute(escrow_id), &dispute);
+            crate::storage::set_instance(&env, &DataKey::Dispute(escrow_id), &dispute);
         }
 
         events::emit(
@@ -4581,9 +4472,7 @@ impl PaymentEscrowContract {
         dispute.status = DisputeStatus::Resolved;
         dispute.resolved_at = env.ledger().timestamp();
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Dispute(escrow.escrow_id), &*dispute);
+        crate::storage::set_instance(env, &DataKey::Dispute(escrow.escrow_id), &*dispute);
 
         match outcome {
             ResolutionOutcome::FavorSender => {
@@ -4594,9 +4483,7 @@ impl PaymentEscrowContract {
             }
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow.escrow_id), &*escrow);
+        crate::storage::set_instance(env, &DataKey::Escrow(escrow.escrow_id), &*escrow);
 
         events::emit(
             env,
@@ -4620,9 +4507,7 @@ impl PaymentEscrowContract {
         if admin != stored_admin {
             return Err(Error::Unauthorized);
         }
-        env.storage()
-            .instance()
-            .set(&DataKey::DisputeWindowLedgers, &ledgers);
+        crate::storage::set_instance(&env, &DataKey::DisputeWindowLedgers, &ledgers);
         events::emit(
             &env,
             symbol_short!("escrow"),
@@ -4657,9 +4542,7 @@ impl PaymentEscrowContract {
         if !arbitrators.iter().any(|a| a == arbitrator) {
             arbitrators.push_back(arbitrator.clone());
         }
-        env.storage()
-            .instance()
-            .set(&DataKey::Arbitrators, &arbitrators);
+        crate::storage::set_instance(&env, &DataKey::Arbitrators, &arbitrators);
         events::emit(
             &env,
             symbol_short!("escrow"),
@@ -4690,7 +4573,7 @@ impl PaymentEscrowContract {
                 kept.push_back(a);
             }
         }
-        env.storage().instance().set(&DataKey::Arbitrators, &kept);
+        crate::storage::set_instance(&env, &DataKey::Arbitrators, &kept);
         events::emit(
             &env,
             symbol_short!("escrow"),
@@ -4823,7 +4706,8 @@ impl PaymentEscrowContract {
     }
 
     /// Completes an admin transfer. Only the pending admin can call it, and
-    /// only once the timelock has elapsed (#532).
+    /// only once the timelock has elapsed (#532). The outgoing admin loses its
+    /// signer seat to the new admin (#495).
     pub fn accept_admin(env: Env, new_admin: Address) -> Result<(), Error> {
         new_admin.require_auth();
         admin_multisig::check_accept(
@@ -4832,8 +4716,13 @@ impl PaymentEscrowContract {
             Error::NoPendingAdminTransfer,
             Error::AdminTimelockNotElapsed,
         )?;
-        env.storage().instance().set(&DataKey::Admin, &new_admin);
-        admin_multisig::clear_pending(&env);
+        let old_admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .ok_or(Error::UnauthorizedCaller)?;
+        crate::storage::set_instance(&env, &DataKey::Admin, &new_admin);
+        admin_multisig::complete_transfer(&env, &old_admin, &new_admin);
         admin_multisig::emit_governance(
             &env,
             symbol_short!("adm_acc"),
@@ -4891,6 +4780,23 @@ impl PaymentEscrowContract {
         function_type: rate_limit::FunctionType,
     ) -> Option<u32> {
         rate_limit::get_function_limit(&env, function_type)
+    }
+
+    /// Extend the TTL of the contract instance (which holds the escrows) and of
+    /// every indexed persistent entry. Admin-only; the keeper job calls this on
+    /// a schedule (#494).
+    pub fn bump_all(env: Env, admin: Address) -> Result<(), Error> {
+        admin.require_auth();
+        let stored_admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .ok_or(Error::UnauthorizedCaller)?;
+        if admin != stored_admin {
+            return Err(Error::UnauthorizedCaller);
+        }
+        crate::storage::bump_all(&env);
+        Ok(())
     }
 
     pub fn get_storage_size(env: Env) -> u32 {
@@ -5017,7 +4923,7 @@ impl PaymentEscrowContract {
             delegated_at: env.ledger().timestamp(),
         };
 
-        env.storage().instance().set(&delegation_key, &entry);
+        crate::storage::set_instance(&env, &delegation_key, &entry);
 
         let mut history: Vec<DelegationEntry> = env
             .storage()
@@ -5025,9 +4931,7 @@ impl PaymentEscrowContract {
             .get(&DataKey::DelegationHistory(escrow_id))
             .unwrap_or(Vec::new(&env));
         history.push_back(entry);
-        env.storage()
-            .instance()
-            .set(&DataKey::DelegationHistory(escrow_id), &history);
+        crate::storage::set_instance(&env, &DataKey::DelegationHistory(escrow_id), &history);
 
         events::emit(
             &env,
@@ -5128,9 +5032,7 @@ impl PaymentEscrowContract {
             return Err(Error::Unauthorized);
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::InsuranceConfig, &config);
+        crate::storage::set_instance(&env, &DataKey::InsuranceConfig, &config);
 
         events::emit(
             &env,
@@ -5153,7 +5055,7 @@ impl PaymentEscrowContract {
     pub fn insure_escrow(env: Env, escrow_id: u64, caller: Address) -> Result<(), Error> {
         caller.require_auth();
 
-        let mut escrow: Escrow = env
+        let escrow: Escrow = env
             .storage()
             .instance()
             .get(&DataKey::Escrow(escrow_id))
@@ -5202,9 +5104,7 @@ impl PaymentEscrowContract {
             claim_reason: None,
         };
 
-        env.storage()
-            .instance()
-            .set(&DataKey::EscrowInsurance(escrow_id), &insurance);
+        crate::storage::set_instance(&env, &DataKey::EscrowInsurance(escrow_id), &insurance);
 
         events::emit(
             &env,
@@ -5255,9 +5155,7 @@ impl PaymentEscrowContract {
         insurance.claimed = true;
         insurance.claim_reason = Some(reason);
 
-        env.storage()
-            .instance()
-            .set(&DataKey::EscrowInsurance(escrow_id), &insurance);
+        crate::storage::set_instance(&env, &DataKey::EscrowInsurance(escrow_id), &insurance);
 
         events::emit(
             &env,
@@ -5313,9 +5211,7 @@ impl PaymentEscrowContract {
         milestone.completed_by = Some(caller.clone());
         escrow.milestones.set(milestone_index, milestone);
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         events::emit(
             &env,
@@ -5377,9 +5273,7 @@ impl PaymentEscrowContract {
             escrow.status = EscrowStatus::Released;
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         events::emit(
             &env,
@@ -5441,9 +5335,7 @@ impl PaymentEscrowContract {
         };
 
         escrow.milestones.push_back(milestone);
-        env.storage()
-            .instance()
-            .set(&DataKey::Escrow(escrow_id), &escrow);
+        crate::storage::set_instance(&env, &DataKey::Escrow(escrow_id), &escrow);
 
         events::emit(
             &env,
@@ -5477,9 +5369,7 @@ impl PaymentEscrowContract {
                 total = total.checked_add(escrow.amount).unwrap_or(total);
             }
         }
-        env.storage()
-            .instance()
-            .set(&DataKey::AnalyticsTotalVolume, &total);
+        crate::storage::set_instance(&env, &DataKey::AnalyticsTotalVolume, &total);
         total
     }
 
@@ -7783,6 +7673,31 @@ mod test {
         client.accept_admin(&new_admin);
         assert_eq!(client.get_admin(), Some(new_admin));
         assert_eq!(client.get_pending_admin(), None);
+    }
+
+    #[test]
+    fn test_replaced_admin_loses_signer_seat() {
+        let env = Env::default();
+        let (client, admin, _sender, _recipient, _escrow_id, _token, _token_addr) =
+            setup_escrow_for_dispute(&env);
+        let new_admin = Address::generate(&env);
+        client.propose_admin(&soroban_sdk::vec![&env, admin.clone()], &new_admin);
+        env.ledger()
+            .with_mut(|li| li.timestamp += admin_multisig::DEFAULT_ADMIN_TIMELOCK);
+        client.accept_admin(&new_admin);
+
+        assert_eq!(
+            client.get_admin_signers(),
+            soroban_sdk::vec![&env, new_admin.clone()]
+        );
+        // The old (possibly compromised) key can no longer take the role back.
+        assert_eq!(
+            client.try_propose_admin(&soroban_sdk::vec![&env, admin.clone()], &admin),
+            Err(Ok(Error::QuorumNotMet))
+        );
+        assert!(client.try_set_platform_fee(&admin, &10).is_err());
+        client.set_platform_fee(&new_admin, &10);
+        client.propose_admin(&soroban_sdk::vec![&env, new_admin], &admin);
     }
 
     #[test]

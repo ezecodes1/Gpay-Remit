@@ -10,14 +10,14 @@ import (
 // Test graceful degradation when Redis is unavailable (#202)
 func TestRedisGracefulDegradation(t *testing.T) {
 	// Save original client
-	originalClient := RedisClient
+	originalClient := Redis()
 	defer func() {
-		RedisClient = originalClient
+		activeRedis.Store(originalClient)
 	}()
 
 	t.Run("GetCached returns cache miss when Redis unavailable", func(t *testing.T) {
 		// Set client to nil to simulate unavailability
-		RedisClient = nil
+		activeRedis.Store(nil)
 		
 		var result interface{}
 		found, err := GetCached("test-key", &result)
@@ -28,7 +28,7 @@ func TestRedisGracefulDegradation(t *testing.T) {
 
 	t.Run("SetCached continues silently when Redis unavailable", func(t *testing.T) {
 		// Set client to nil to simulate unavailability
-		RedisClient = nil
+		activeRedis.Store(nil)
 		
 		err := SetCached("test-key", map[string]string{"test": "data"}, time.Minute)
 		
@@ -38,7 +38,7 @@ func TestRedisGracefulDegradation(t *testing.T) {
 
 	t.Run("DeleteCached continues silently when Redis unavailable", func(t *testing.T) {
 		// Set client to nil to simulate unavailability
-		RedisClient = nil
+		activeRedis.Store(nil)
 		
 		err := DeleteCached("test-key")
 		
@@ -48,7 +48,7 @@ func TestRedisGracefulDegradation(t *testing.T) {
 
 	t.Run("PingRedis returns ErrCacheUnavailable when Redis unavailable", func(t *testing.T) {
 		// Set client to nil to simulate unavailability
-		RedisClient = nil
+		activeRedis.Store(nil)
 		
 		err := PingRedis()
 		
@@ -66,7 +66,7 @@ func TestInitRedisGracefulFailure(t *testing.T) {
 		assert.NoError(t, err)
 		
 		// Client should be nil after failed initialization
-		assert.Nil(t, RedisClient)
+		assert.Nil(t, Redis())
 	})
 }
 
@@ -75,7 +75,7 @@ func TestCacheOperationsWithRedis(t *testing.T) {
 	// This test requires a running Redis instance
 	// Skip if Redis is not available
 	err := InitRedis("localhost:6379", "", 0)
-	if err != nil || RedisClient == nil {
+	if err != nil || Redis() == nil {
 		t.Skip("Redis not available for integration test")
 	}
 

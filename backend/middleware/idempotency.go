@@ -90,9 +90,9 @@ func IdempotencyMiddleware(db *gorm.DB, config ...IdempotencyConfig) gin.Handler
 		}
 
 		// Stampede guard using Redis SET NX if available
-		if utils.RedisClient != nil {
+		if redisClient := utils.Redis(); redisClient != nil {
 			stampedeKey := fmt.Sprintf("idempotency:stampede:%s", idempotencyKey)
-			_ = utils.RedisClient.SetNX(c.Request.Context(), stampedeKey, "1", 30*time.Second).Err()
+			_ = redisClient.SetNX(c.Request.Context(), stampedeKey, "1", 30*time.Second).Err()
 		}
 
 		// Fall back to database on cache miss
